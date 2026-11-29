@@ -1,0 +1,29 @@
+name: Workflow security check
+
+# Looks for unsafe patterns in the workflow files themselves, such as loose permissions or unpinned actions
+on:
+  push:
+    branches: [ "main" ]
+    paths: [ ".github/**" ]
+  pull_request:
+    branches: [ "main" ]
+    paths: [ ".github/**" ]
+
+permissions:
+  contents: read
+
+jobs:
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Check the workflow files
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+          min-severity: medium

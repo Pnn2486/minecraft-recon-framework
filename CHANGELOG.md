@@ -28,6 +28,12 @@ All notable changes are listed here, newest first. Version numbers go major.mino
   - numbers in the results (players, response time) use equal-width digits so they don't shift around
 - The Inter font (regular and semibold, only Latin and Vietnamese letters, about 80 KB) is included in the project together with its license, so the page doesn't load anything from the internet. The page's security rules now allow fonts from the page itself
 
+### Security
+- The container now runs as an ordinary user instead of root
+- Every GitHub Action is pinned to an exact commit instead of a tag, and a test keeps it that way
+- Releases come with a `SHA256SUMS.txt` file and a signed build record, and the release workflow only has write access in the job that needs it
+- A new workflow checks the workflow files themselves for unsafe settings
+
 ### Fixed
 - The Mac and Linux launchers and the two scripts are now stored as runnable files, so a double-click works after a clone or a ZIP download
 - A server can no longer make the client read or unpack an unlimited amount of data, packets over 8 MiB are refused
