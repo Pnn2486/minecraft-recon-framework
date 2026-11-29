@@ -14,6 +14,11 @@ All notable changes are listed here, newest first. Version numbers go major.mino
 - `SECURITY.md`, this changelog and issue and pull request templates
 - Tests on more systems: Ubuntu 22.04 and 24.04, Windows 2022, 2025 and 11 ARM, macOS 15, 26 and Intel, ARM Linux, and 25 Linux distribution containers
 
+- More ways to read a server (all read-only):
+  - `--mode bedrock`: Bedrock Edition servers over UDP (name, version, players, world, game mode)
+  - `--mode legacy`: Java servers older than 1.7
+  - `--mode watch`: asks the server again and again and summarises uptime, reply speed, player counts and changes of version or name; `--count` and `--every` (never faster than once a second)
+
 ### Changed
 - README rewritten with numbered sections, install steps for every system and a table of settings
 - Packet inspector moved from `tools/` to `scripts/`, launchers moved from the main folder to `launchers/`

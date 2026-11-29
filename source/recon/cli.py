@@ -5,12 +5,16 @@ import json
 import math
 import os
 import sys
+import time
 from recon import settings
 from recon.exceptions import ReconError
+from recon.protocols.bedrock import bedrock_ping
+from recon.protocols.legacy import legacy_ping
 from recon.protocols.ping import mc_status_ping
 from recon.protocols.query import gamespy4_full_query
 from recon.protocols.rcon import rcon_command, rcon_commands
 from recon.protocols.rcon_presets import PRESETS
+from recon.protocols.watch import watch_server
 from recon.protocols.ghost import AUTO_PROTOCOL, headless_ghost_stream
 from recon.protocols.ghost_profiles import PROFILES
 from recon.utils.versions import VERSION_NAMES, protocol_for_name, version_range
@@ -90,6 +94,14 @@ def hostname(text: str) -> str:
     return value
 
 
+def watch_interval(text: str) -> float:
+    """Seconds between two pings, never faster than once a second so a server is not hammered"""
+    value = positive_seconds(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be at least 1 second")
+    return value
+
+
 def positive_seconds(text: str) -> float:
     try:
         value = float(text)
@@ -100,6 +112,14 @@ def positive_seconds(text: str) -> float:
     return value
 
 
+class _RememberPort(argparse.Action):
+    """Stores --port and notes that it was typed, because Bedrock has a different default port"""
+
+    def __call__(self, parser, namespace, values, option_string=None) -> None:
+        namespace.port = values
+        namespace.port_given = True
+
+
 def build_parser(cfg: dict | None = None) -> argparse.ArgumentParser:
     cfg = (cfg or settings.current())["defaults"]
     parser = argparse.ArgumentParser(prog="recon", description="Zero-dependency Minecraft network reconnaissance and protocol auditing framework.")
@@ -107,8 +127,10 @@ def build_parser(cfg: dict | None = None) -> argparse.ArgumentParser:
     parser.add_argument("--list-versions", action=_ListVersions, help="List known Minecraft versions and their protocol numbers, then exit")
     parser.add_argument("--config", default=None, metavar="FILE", help=f"Settings file to use (default: the {settings.ENV_VAR} variable, or settings.ini in this folder or the project folder)")
     parser.add_argument("--host", type=hostname, required=True, help="Target hostname or IP address (query mode is IPv4 only)")
-    parser.add_argument("--mode", choices=["ping", "query", "rcon", "ghost"], required=True, help="Protocol state machine to execute")
-    parser.add_argument("--port", type=port_number, default=cfg["port"], help=f"Target TCP/UDP game port (default: {cfg['port']})")
+    parser.add_argument("--mode", choices=["ping", "query", "rcon", "ghost", "bedrock", "legacy", "watch"], required=True, help="Protocol state machine to execute")
+    parser.add_argument("--port", type=port_number, default=cfg["port"], action=_RememberPort, help=f"Target TCP/UDP game port (default: {cfg['port']})")
+    parser.add_argument("--count", type=positive_int, default=10, help="Number of status pings for --mode watch (default: 10)")
+    parser.add_argument("--every", type=watch_interval, default=5.0, help="Seconds between status pings for --mode watch, at least 1 (default: 5)")
     parser.add_argument("--rcon-port", type=port_number, default=cfg["rcon_port"], help=f"Target TCP RCON port (default: {cfg['rcon_port']})")
     parser.add_argument("--timeout", type=positive_seconds, default=cfg["timeout"], help=f"Socket timeout in seconds (default: {cfg['timeout']})")
     parser.add_argument("--password", default=None, help=f"RCON authentication secret (required for --mode rcon). Prefer the {PASSWORD_ENV_VAR} environment variable: command-line arguments are visible to other users and saved in shell history")
@@ -156,6 +178,25 @@ def main(argv: list[str] | None = None) -> int:
         elif args.mode == "query":
             result = gamespy4_full_query(host=args.host, port=args.port, timeout=args.timeout)
             print(json.dumps(result, indent=2))
+
+        elif args.mode == "bedrock":
+            port = args.port if getattr(args, "port_given", False) else 19132  # Bedrock listens on its own UDP port
+            print(json.dumps(bedrock_ping(host=args.host, port=port, timeout=args.timeout), indent=2))
+
+        elif args.mode == "legacy":
+            print(json.dumps(legacy_ping(host=args.host, port=args.port, timeout=args.timeout), indent=2))
+
+        elif args.mode == "watch":
+            def show(sample: dict) -> None:
+                if args.quiet:
+                    return
+                stamp = time.strftime("%H:%M:%S", time.localtime(sample["time"]))
+                if sample["ok"]:
+                    print(f"[~] {stamp} online {sample['online']}/{sample['max']}  {sample['latency_ms']} ms", file=sys.stderr, flush=True)
+                else:
+                    print(f"[!] {stamp} no answer: {sample['error']}", file=sys.stderr, flush=True)
+
+            print(json.dumps(watch_server(host=args.host, port=args.port, count=args.count, every=args.every, timeout=args.timeout, on_sample=show), indent=2))
 
         elif args.mode == "rcon":
             password = args.password if args.password is not None else os.environ.get(PASSWORD_ENV_VAR, "")

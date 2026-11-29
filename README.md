@@ -356,8 +356,10 @@ If you installed the project with pip, you can type `recon` instead of the long 
 | Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--host` | `str` | *Required* | Target hostname or IP address (`query` mode is IPv4 only) |
-| `--mode` | `str` | *Required* | Protocol state machine: `ping`, `query`, `rcon`, `ghost` |
-| `--port` | `int` | `25565` | Target TCP/UDP game port (`ping`, `query`, `ghost`) |
+| `--mode` | `str` | *Required* | Protocol state machine: `ping`, `query`, `rcon`, `ghost`, `bedrock`, `legacy`, `watch` |
+| `--port` | `int` | `25565` | Target TCP/UDP game port (`ping`, `query`, `ghost`, `legacy`, `watch`). `bedrock` uses `19132` unless you type `--port` |
+| `--count` | `int` | `10` | How many times `watch` asks the server |
+| `--every` | `float` | `5.0` | Seconds between two `watch` asks. At least 1, so the tool cannot flood a server |
 | `--rcon-port` | `int` | `25575` | Target TCP RCON port (`rcon` mode) |
 | `--timeout` | `float` | `5.0` | Socket timeout in seconds |
 | `--password` | `str` | *(unset)* | RCON authentication secret (required for `--mode rcon`). If it is not given, the `MC_RCON_PASSWORD` environment variable is used. The environment variable is safer, because command-line arguments are visible to other users and saved in shell history. |
@@ -375,6 +377,20 @@ If you installed the project with pip, you can type `recon` instead of the long 
 * **Exit code `1`:** `ReconError`, `ProtocolFramingError`, `AuthenticationError`, `UnsupportedProtocolError` (ghost mode), or socket timeout.
 * **Exit code `2`:** Invalid or missing mandatory CLI flag, or a value out of range (for example a port outside 1-65535, or a timeout of 0 or less).
 * **Exit code `130`:** Operator `SIGINT` (`Ctrl+C`) termination.
+
+### 5.5 More ways to read a server: Bedrock, old servers and watching
+
+Three more read-only modes. They only ask the public server list question, the same one a game client asks before you join.
+
+* `--mode bedrock`: asks a Bedrock Edition server (phones, consoles, Windows) for its name, version, player count, world name and game mode. It uses UDP, on port `19132` unless you type `--port`.
+* `--mode legacy`: asks very old Java servers (before 1.7) that do not understand the modern question. Gives name, version and player count.
+* `--mode watch`: asks the same Java server again and again (`--count` times, `--every` seconds apart) and prints a summary at the end: how often it answered, the longest outage, how fast it replied (average, middle, slowest, jitter), how many players were on, and whether the version or the name changed on the way. Press `Ctrl+C` to stop early and still get the summary.
+
+```bash
+PYTHONPATH=source python3 -m recon.cli --host play.example.com --mode bedrock
+PYTHONPATH=source python3 -m recon.cli --host play.example.com --mode legacy
+PYTHONPATH=source python3 -m recon.cli --host play.example.com --mode watch --count 20 --every 10
+```
 
 ## 6. The settings file
 
@@ -523,6 +539,9 @@ Please read this before relying on the tool.
       - `ping.py` - TCP `0x00` Status + `0x01` RTT latency
       - `query.py` - UDP `0xFEFD` GameSpy4 challenge/response
       - `rcon.py` - TCP little-endian Source RCON client
+      - `bedrock.py` - UDP Bedrock Edition server list ping
+      - `legacy.py` - TCP server list ping for Java servers older than 1.7
+      - `watch.py` - repeated pings and their summary
       - `ghost.py` - TCP play-state client (zlib, configuration phase, keep-alive, chat)
       - `ghost_profiles.py` - per-version profile logic for `ghost.py`
       - `chat.py` - decodes plain, signed, system and disguised chat packets
@@ -552,6 +571,7 @@ Please read this before relying on the tool.
   - `test_protocols.py` - loopback tests for ping, query, RCON, ghost and CLI validation
   - `test_gui.py` - tests for the web interface server, its safety checks and its files
   - `test_hardening.py` - tests for the size limits on what a server can send and for option handling
+  - `test_readers.py` - tests for the Bedrock, old-server and watch modes
   - `distros.json` - the Linux images the `linux-distros.yml` workflow tests in
   - `run_in_container.sh` - runs the tests inside one of those images
   - `test_boot.py` - tests for the launcher: system detection, install hints and the launcher files
