@@ -18,7 +18,6 @@ def _int(text: str) -> int | None:
 
 
 def parse_pong(data: bytes, sent_time: int) -> dict:
-    """The fields of an unconnected pong. Anything that does not fit the format is refused"""
     if len(data) < HEADER_SIZE or data[0] != PONG_ID:
         raise ProtocolFramingError("The reply is not a Bedrock pong")
     echoed, guid = struct.unpack(">qq", data[1:17])

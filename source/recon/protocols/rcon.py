@@ -12,7 +12,6 @@ SERVERDATA_RESPONSE_VALUE = 0
 
 
 class RCONClient:
-    """Stateful TCP Source RCON client supporting context manager lifecycle"""
 
     def __init__(self, host: str, port: int = 25575, timeout: float = 5.0) -> None:
         self.host = host
@@ -95,7 +94,6 @@ def rcon_command(
     command: str,
     timeout: float = 5.0,
 ) -> str:
-    """One-shot helper to authenticate, execute a single RCON command, and close the socket"""
     with RCONClient(host=host, port=port, timeout=timeout) as client:
         client.authenticate(password)
         return client.execute(command)

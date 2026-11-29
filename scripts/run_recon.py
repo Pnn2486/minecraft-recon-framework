@@ -27,7 +27,6 @@ from recon.utils.versions import version_range
 
 
 def _env_port(name: str, default: int) -> int:
-    """Reads a TCP/UDP port from the environment and rejects invalid values."""
     raw = os.environ.get(name, str(default))
     try:
         value = int(raw)

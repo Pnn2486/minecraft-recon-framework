@@ -13,7 +13,6 @@ from recon.utils.varint import (
 
 
 def format_hexdump(data: bytes, width: int = 16) -> str:
-    """Formats a raw byte sequence into an aligned 16-byte Hex + ASCII table"""
     lines = []
     for offset in range(0, len(data), width):
         chunk = data[offset : offset + width]
@@ -24,19 +23,16 @@ def format_hexdump(data: bytes, width: int = 16) -> str:
 
 
 def build_handshake_frame(host: str, port: int, protocol: int = 767, next_state: int = 1) -> bytes:
-    """Constructs a complete length-prefixed TCP 0x00 Handshake wire frame"""
     payload = pack_varint(0x00) + pack_varint(protocol) + pack_string(host) + struct.pack(">H", port) + pack_varint(next_state)
     return pack_varint(len(payload)) + payload
 
 
 def build_gamespy4_challenge_frame(session_id: int = 0x01020304) -> bytes:
-    """Constructs a 7-byte UDP GameSpy4 0xFEFD handshake challenge datagram"""
     masked_session = session_id & 0x0F0F0F0F
     return struct.pack(">HBI", 0xFEFD, 0x09, masked_session)
 
 
 def build_rcon_auth_frame(req_id: int, password: str) -> bytes:
-    """Constructs a signed little-endian TCP Source RCON Type 3 Auth frame"""
     body = password.encode("utf-8") + b"\x00\x00"
     size = 4 + 4 + len(body)
     return struct.pack("<iii", size, req_id, 3) + body

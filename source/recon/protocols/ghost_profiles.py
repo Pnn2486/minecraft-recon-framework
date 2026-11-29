@@ -8,7 +8,7 @@ from recon.utils.versions import describe, version_range
 
 
 class UnsupportedProtocolError(ReconError):
-    """Raised when --protocol-version has no ghost profile"""
+    pass
 
 
 # How the login start packet is built after the username:
@@ -93,12 +93,10 @@ PROFILES: dict[int, GhostProfile] = {row[0]: _build(row) for row in ROWS}
 
 
 def supported_versions() -> str:
-    """Human-readable list such as '1.8 - 1.8.9 (47), 1.9 (107), ...'"""
     return ", ".join(f"{p.name} ({num})" for num, p in sorted(PROFILES.items()))
 
 
 def get_profile(protocol_version: int) -> GhostProfile:
-    """Returns the profile for `protocol_version` or raises UnsupportedProtocolError"""
     try:
         return PROFILES[protocol_version]
     except KeyError:

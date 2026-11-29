@@ -42,7 +42,6 @@ def _percentile(sorted_values: list[float], share: float) -> float:
 
 
 def summarize_samples(samples: list[dict], every: float = 0.0) -> dict:
-    """Uptime, delay and player numbers over a run of samples, and what changed on the way"""
     good = [s for s in samples if s["ok"]]
     summary: dict[str, Any] = {"samples": len(samples), "answered": len(good), "lost": len(samples) - len(good)}
     summary["uptime_percent"] = round(100.0 * len(good) / len(samples), 1) if samples else None

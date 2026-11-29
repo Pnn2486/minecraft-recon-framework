@@ -26,13 +26,11 @@ SYSTEMS = {
 
 
 def detect_system(name=None):
-    """Gives back windows, mac, linux or other"""
     name = name if name is not None else platform.system()
     return {"Windows": "windows", "Darwin": "mac", "Linux": "linux"}.get(name, "other")
 
 
 def parse_os_release(text):
-    """Pulls the ID and ID_LIKE words out of the text of /etc/os-release"""
     words = []
     for line in text.splitlines():
         key, _, value = line.partition("=")
@@ -42,7 +40,6 @@ def parse_os_release(text):
 
 
 def linux_family(words):
-    """Finds the first matching family and gives back its name and install command, or None"""
     for family, ids, command in LINUX_FAMILIES:
         if any(word in ids for word in words):
             return family, command
@@ -60,7 +57,6 @@ def read_os_release():
 
 
 def install_hint(system, words=None):
-    """A short line you can copy to install Python on that system"""
     if system == "linux":
         match = linux_family(words if words is not None else parse_os_release(read_os_release()))
         if match:

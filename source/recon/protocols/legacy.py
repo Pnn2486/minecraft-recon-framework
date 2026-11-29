@@ -12,7 +12,6 @@ SECTION = "§"
 
 
 def parse_kick(text: str) -> dict:
-    """Reads the text of the kick packet an old server answers with, in either of its two layouts"""
     if text.startswith(SECTION + "1\x00"):  # 1.4 to 1.6
         parts = text.split("\x00")
         if len(parts) < 6:

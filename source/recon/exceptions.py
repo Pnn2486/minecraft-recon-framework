@@ -2,7 +2,7 @@
 
 
 class ReconError(Exception):
-    """Base exception for all recon network and protocol errors"""
+    pass
 
 
 class ProtocolFramingError(ReconError):

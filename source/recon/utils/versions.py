@@ -57,7 +57,6 @@ VERSION_NAMES: dict[int, tuple[str, ...]] = {
 
 
 def version_range(protocol: int) -> str | None:
-    """Readable release names for a protocol number: "1.16.4 - 1.16.5", "1.12.2", or None if unknown"""
     names = VERSION_NAMES.get(protocol)
     if not names:
         return None
@@ -65,7 +64,6 @@ def version_range(protocol: int) -> str | None:
 
 
 def describe(protocol: int) -> str:
-    """One-line description such as "Minecraft 1.16.4 - 1.16.5 (protocol 754)"."""
     rng = version_range(protocol)
     if rng is None:
         return f"an unknown Minecraft version (protocol {protocol})"
@@ -76,5 +74,4 @@ _NAME_TO_PROTOCOL: dict[str, int] = {name: proto for proto, names in VERSION_NAM
 
 
 def protocol_for_name(name: str) -> int | None:
-    """Protocol number for a release name such as "1.16.5", or None if the name is unknown"""
     return _NAME_TO_PROTOCOL.get(name.strip())

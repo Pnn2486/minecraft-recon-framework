@@ -32,7 +32,6 @@ from recon.utils.varint import (
 
 
 def _send_framed_packet(sock: socket.socket, payload: bytes, compression_threshold: int) -> None:
-    """Transmits a Minecraft packet, applying RFC 1950 zlib compression when active"""
     if compression_threshold < 0:
         sock.sendall(pack_varint(len(payload)) + payload)
     else:
@@ -46,7 +45,6 @@ def _send_framed_packet(sock: socket.socket, payload: bytes, compression_thresho
 
 
 def _recv_framed_packet(sock: socket.socket, compression_threshold: int) -> tuple[int, bytes]:
-    """Reads a complete packet frame from the socket, decompressing when threshold >= 0"""
     frame_len = check_packet_length(read_varint_sock(sock))
     raw_frame = recv_exact(sock, frame_len)
 
@@ -71,7 +69,6 @@ def _recv_framed_packet(sock: socket.socket, compression_threshold: int) -> tupl
 
 
 def _build_login_start_packet(username: str, profile: GhostProfile) -> bytes:
-    """Builds the login start packet, what follows the username depends on the version"""
     packet = pack_varint(0x00) + pack_string(username)
     fmt = profile.login_start_format
     if fmt == "name_sig":
@@ -109,7 +106,6 @@ def _report_chat(profile: GhostProfile, pkt_id: int, data: bytes, stats: Session
 
 
 def _disconnect_reason(profile: GhostProfile, data: bytes) -> str:
-    """The reason text of a Disconnect packet, or a size note when it cannot be read"""
     try:
         if profile.text_is_json:
             reason = json_text_to_plain(read_string_bytes(data, 0)[0])
@@ -124,7 +120,6 @@ AUTO_PROTOCOL = "auto"
 
 
 def detect_protocol_version(host: str, port: int = 25565, timeout: float = 5.0) -> tuple[int, str]:
-    """Asks the server which protocol it speaks with a status ping, gives (number, version name)"""
     status = mc_status_ping(host, port, timeout=timeout, measure_latency=False)
     version = status.get("version")
     protocol = version.get("protocol") if isinstance(version, dict) else None
@@ -134,7 +129,6 @@ def detect_protocol_version(host: str, port: int = 25565, timeout: float = 5.0) 
 
 
 class _Session:
-    """One test player connection, it keeps the state and reacts to every packet from the server"""
 
     def __init__(self, sock: socket.socket, profile: GhostProfile, username: str, stats: SessionStats) -> None:
         self.sock = sock

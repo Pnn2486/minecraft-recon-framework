@@ -33,7 +33,6 @@ def _opaque_in_table_order(protocol: int) -> list[int]:
 
 
 def packet_kinds(profile: GhostProfile) -> dict[int, str]:
-    """Maps every chat packet ID of a profile to its kind"""
     kinds: dict[int, str] = {}
     json_kind = "chat" if profile.protocol < 759 else "system"
     for pkt_id in profile.play_chat_json_ids:
@@ -193,7 +192,6 @@ def decode_chat_packet(profile: GhostProfile, pkt_id: int, data: bytes) -> ChatM
 
 
 def readable_strings(data: bytes, minimum: int = 4, limit: int = 6) -> list[str]:
-    """Runs of readable characters inside a packet. A hint for packets that could not be decoded"""
     text = data.decode("utf-8", errors="ignore")
     runs = re.findall(rf"[^\x00-\x1f\x7f]{{{minimum},}}", text)
     return [run[:120] for run in runs[:limit]]

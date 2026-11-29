@@ -44,11 +44,11 @@ def _limit(name: str) -> int:
 
 
 class RequestError(Exception):
-    """The page sent something that cannot be run. The message is shown to the user"""
+    pass
 
 
 class JobBusyError(Exception):
-    """Another job is still running"""
+    pass
 
 
 def _field(payload: dict, key: str) -> str:
@@ -119,7 +119,6 @@ def _ghost_argv(payload: dict) -> list[str]:
 
 
 def build_argv(payload: dict) -> list[str]:
-    """Turns the form values of the page into command line arguments for `recon.cli.main`"""
     mode = payload.get("mode")
     if mode not in MODES:
         raise RequestError("Choose a tool first.")
@@ -147,7 +146,6 @@ def build_argv(payload: dict) -> list[str]:
 
 
 class Job:
-    """Output and state of one run, read by the page while it is running"""
 
     def __init__(self, job_id: str, mode: str) -> None:
         self.id = job_id
@@ -188,7 +186,6 @@ class Job:
 
 
 class _LineWriter(io.TextIOBase):
-    """Collects what the CLI prints and hands it to the job one line at a time"""
 
     def __init__(self, job: Job, stream: str) -> None:
         self._job = job
@@ -215,7 +212,6 @@ class _LineWriter(io.TextIOBase):
 
 
 class JobRunner:
-    """Runs one job at a time in a background thread"""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -290,7 +286,6 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args) -> None:
         pass
 
-    # --- helpers -------------------------------------------------------------------------
 
     def _send(self, status: int, body: bytes, content_type: str) -> None:
         self.send_response(status)
@@ -320,7 +315,6 @@ class _Handler(BaseHTTPRequestHandler):
         token = self.headers.get("X-Recon-Token", "")
         return secrets.compare_digest(token.encode("utf-8"), self.server.token.encode("utf-8"))
 
-    # --- routes --------------------------------------------------------------------------
 
     def do_GET(self) -> None:
         if not self._host_ok():

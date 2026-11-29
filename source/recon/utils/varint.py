@@ -10,14 +10,12 @@ MAX_PACKET_BYTES = 8 * 1024 * 1024  # more than any packet Minecraft sends, so a
 
 
 def check_packet_length(length: int, what: str = "packet") -> int:
-    """Gives the length back, or raises when a length from the network is negative or too big"""
     if length < 0 or length > MAX_PACKET_BYTES:
         raise ProtocolFramingError(f"The server announced a {what} of {length} bytes, which is not valid")
     return length
 
 
 def recv_exact(sock: socket.socket, num_bytes: int) -> bytes:
-    """Reads exactly num_bytes from a socket, even when the data arrives in pieces"""
     if num_bytes < 0:
         raise ProtocolFramingError(f"Negative byte count requested: {num_bytes}")
     chunks: list[bytes] = []
@@ -34,7 +32,6 @@ def recv_exact(sock: socket.socket, num_bytes: int) -> bytes:
 
 
 def pack_varint(val: int) -> bytes:
-    """Turns an integer into a 1 to 5 byte VarInt"""
     if val < 0:
         val = (1 << 32) + val
     out = bytearray()
@@ -52,13 +49,11 @@ def pack_varint(val: int) -> bytes:
 
 
 def pack_string(text: str) -> bytes:
-    """Serializes a UTF-8 string prefixed with its byte length as a VarInt"""
     encoded = text.encode("utf-8")
     return pack_varint(len(encoded)) + encoded
 
 
 def read_varint_sock(sock: socket.socket) -> int:
-    """Reads and decodes a single Base-128 VarInt directly from a TCP socket"""
     val = 0
     shift = 0
     while True:
