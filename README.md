@@ -282,6 +282,8 @@ The server status tool tells you whether the server is online, which Minecraft v
 
 The console tool sends commands to your server over RCON. It also has a few ready-made sets of read-only commands (overview, performance, plugins, players and world) in case you just want a quick look without typing anything.
 
+The osint mode gathers what is public about a server (where its name points, what software it seems to run, what its status reply gives away) with DNS lookups and one ordinary status ping. It is only in the command line for now.
+
 The test player joins the server without doing anything, shows you the chat messages it receives and can print a report about the session afterwards. It reads normal chat, system messages and signed player messages, for 46 versions between 1.8 and 26.1. It only works on servers that have `online-mode=false`, because it cannot log in to servers that check accounts with Mojang.
 
 ## 4. The web page and the launchers
@@ -329,6 +331,7 @@ If you do not want the web page, everything is also available in the terminal. T
 ```bash
 # macOS and Linux
 PYTHONPATH=source python3 -m recon.cli --host 127.0.0.1 --mode ping
+PYTHONPATH=source python3 -m recon.cli --host play.example.com --mode osint
 PYTHONPATH=source python3 -m recon.cli --host 127.0.0.1 --mode ghost --diagnostics
 PYTHONPATH=source python3 -m recon.cli --host 127.0.0.1 --mode rcon --preset overview
 ```
@@ -337,6 +340,7 @@ PYTHONPATH=source python3 -m recon.cli --host 127.0.0.1 --mode rcon --preset ove
 # Windows PowerShell (the first line only has to be typed once per window)
 $env:PYTHONPATH="source"
 py -m recon.cli --host 127.0.0.1 --mode ping
+py -m recon.cli --host play.example.com --mode osint
 py -m recon.cli --host 127.0.0.1 --mode ghost --diagnostics
 py -m recon.cli --host 127.0.0.1 --mode rcon --preset overview
 ```
@@ -345,6 +349,7 @@ py -m recon.cli --host 127.0.0.1 --mode rcon --preset overview
 rem Windows Command Prompt (the first line only has to be typed once per window)
 set PYTHONPATH=source
 py -m recon.cli --host 127.0.0.1 --mode ping
+py -m recon.cli --host play.example.com --mode osint
 py -m recon.cli --host 127.0.0.1 --mode ghost --diagnostics
 py -m recon.cli --host 127.0.0.1 --mode rcon --preset overview
 ```
@@ -356,13 +361,14 @@ If you installed the project with pip, you can type `recon` instead of the long 
 | Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--host` | `str` | *Required* | Target hostname or IP address (`query` mode is IPv4 only) |
-| `--mode` | `str` | *Required* | Protocol state machine: `ping`, `query`, `rcon`, `ghost` |
+| `--mode` | `str` | *Required* | Protocol state machine: `ping`, `query`, `rcon`, `ghost`, `osint` |
 | `--port` | `int` | `25565` | Target TCP/UDP game port (`ping`, `query`, `ghost`) |
 | `--rcon-port` | `int` | `25575` | Target TCP RCON port (`rcon` mode) |
 | `--timeout` | `float` | `5.0` | Socket timeout in seconds |
 | `--password` | `str` | *(unset)* | RCON authentication secret (required for `--mode rcon`). If it is not given, the `MC_RCON_PASSWORD` environment variable is used. The environment variable is safer, because command-line arguments are visible to other users and saved in shell history. |
 | `--cmd` | `str` | `"list"` | Server console command for RCON. Repeat the option to run several commands on one connection |
 | `--preset` | `str` | *(unset)* | Ready-made read-only RCON command set: `overview`, `performance`, `plugins`, `players` or `world`. Commands the server does not know are answered with the server's own error text |
+| `--dns-server` | `str` | *(system)* | Name server for `osint` mode. Without it the system's name server is used, and a public one (`1.1.1.1`, `9.9.9.9`) only when the system lists none |
 | `--username` | `str` | `"AuditNode"` | Username sent in the login start packet (`0x00`) for `ghost` mode |
 | `--protocol-version` | `str` | `auto` | Version for `ghost` mode: a Minecraft version (`1.16.5`), a protocol number (`754`), or `auto` to detect it from the server with a status ping. Versions without a profile are rejected (see section 10.4) |
 | `--list-versions` | `flag` | `False` | Print every known Minecraft version with its protocol number and whether ghost mode supports it, then exit |
@@ -375,6 +381,17 @@ If you installed the project with pip, you can type `recon` instead of the long 
 * **Exit code `1`:** `ReconError`, `ProtocolFramingError`, `AuthenticationError`, `UnsupportedProtocolError` (ghost mode), or socket timeout.
 * **Exit code `2`:** Invalid or missing mandatory CLI flag, or a value out of range (for example a port outside 1-65535, or a timeout of 0 or less).
 * **Exit code `130`:** Operator `SIGINT` (`Ctrl+C`) termination.
+
+### 5.3 The osint mode
+
+`--mode osint` collects what is public about a server without touching it more than an ordinary player's client would. It does DNS lookups and one normal status ping, nothing else. It does not scan ports, it does not ask any third-party website, and it does not look up players. It prints one JSON report:
+
+- `dns.srv`: the `_minecraft._tcp` record of the name, if there is one. Many hosting companies use it to hide the real address and port behind a nice name. When it exists, the report is made for the address it points to (`connected_to`).
+- `dns.addresses`: every address behind the name, with its family, its scope (`public`, `private`, `loopback` and so on) and its reverse name. A `private` address means the server is only reachable from inside a network.
+- `server`: what the status reply gives away. The version and the Minecraft versions it stands for, a guess at the software (Paper, Velocity, Forge and so on, with the proof it is based on), the player counts, the server message, the mod list if it is a modded server, the secure chat flags, and a fingerprint of the server icon. Servers that use the same icon often belong to the same owner. The names in the player sample are left out on purpose.
+- Failures do not stop the report. If the server is down you still get the DNS part, and the other way round.
+
+The software line is only a guess from the text the server chooses to send, and a server can send anything.
 
 ## 6. The settings file
 
@@ -484,7 +501,7 @@ Please read this before relying on the tool.
 ### 8.4 Other limitations
 
 * **Java Edition only.** Bedrock Edition uses different protocols and is not supported.
-* **Addressing.** The UDP `query` mode is IPv4 only. The TCP modes (`ping`, `rcon`, `ghost`) accept IPv4 or IPv6. SRV record lookups (`_minecraft._tcp`) are not performed, so use the real host and port.
+* **Addressing.** The UDP `query` mode is IPv4 only. The TCP modes (`ping`, `rcon`, `ghost`) accept IPv4 or IPv6. SRV record lookups (`_minecraft._tcp`) are not followed by `ping`, `query` and `ghost`, so use the real host and port. `--mode osint` shows the SRV record, which tells you what they are.
 * **`tps` is not a vanilla command.** It exists only on Paper, Spigot and compatible servers.
 * **Legal responsibility stays with you.** Use the tool only on servers you own or have written permission to test. See [COPYING.md](./COPYING.md).
 
@@ -501,7 +518,7 @@ Please read this before relying on the tool.
 * **Web interface.** `recon-gui` listens on `127.0.0.1` only and checks the host name, a per-run token and the origin of every request. A connection that stays silent for 15 seconds is dropped, and on Windows the port is not shared with other programs. See section 4.1.
 * **Hosts and ports.** Ports must be 1 to 65535. Host names must be 1 to 253 characters with no spaces or control characters, and they can't start with a dash.
 * **Hostile servers.** A server can announce any packet size it likes, so the client refuses anything bigger than 8 MiB, which is more than Minecraft itself sends, and it never unpacks a compressed packet past that size. A status reply that is not a JSON object is rejected.
-* **Proxies and DNS.** The tool ignores proxy settings and connects directly. It resolves host names with the operating system and does not look up SRV records, so use the real host and port.
+* **Proxies and DNS.** The tool ignores proxy settings and connects directly. It resolves host names with the operating system and does not follow SRV records, so use the real host and port. Only `--mode osint` looks them up, and it sends that one question to your system's name server (see `--dns-server`).
 
 ---
 
@@ -519,8 +536,10 @@ Please read this before relying on the tool.
       - `versions.py` - protocol number <-> Minecraft version name lookup
       - `nbt.py` - reader for the binary text format used by newer versions
       - `text.py` - turns chat text components into plain text
+      - `dns.py` - a small DNS client for SRV records
     - **protocols**
       - `ping.py` - TCP `0x00` Status + `0x01` RTT latency
+      - `osint.py` - the osint report: addresses, SRV record and what the status reply gives away
       - `query.py` - UDP `0xFEFD` GameSpy4 challenge/response
       - `rcon.py` - TCP little-endian Source RCON client
       - `ghost.py` - TCP play-state client (zlib, configuration phase, keep-alive, chat)
@@ -556,6 +575,7 @@ Please read this before relying on the tool.
   - `run_in_container.sh` - runs the tests inside one of those images
   - `test_boot.py` - tests for the launcher: system detection, install hints and the launcher files
   - `test_settings.py` - tests for the settings file and everything that reads it
+  - `test_osint.py` - tests for the DNS client, the status fingerprint and the whole report
   - `test_chat.py` - tests for the NBT and text readers, the chat decoder, diagnostics and RCON presets
 
 - `settings.ini` - optional settings (limits and defaults), see section 6

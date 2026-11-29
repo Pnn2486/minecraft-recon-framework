@@ -8,6 +8,11 @@ All notable changes are listed here, newest first. Version numbers go major.mino
 - Local web interface (`recon-gui`) for server status, server details, the RCON console and the test player, with saved server tiles
 - Chat decoding for the test player: player, system and disguised chat, including the text format of 1.20.3 and newer
 - Session diagnostics report for the test player (`--diagnostics`)
+- `--mode osint` for public information about a server, using only DNS lookups and one ordinary status ping:
+  - the `_minecraft._tcp` SRV record, which `ping` and the other modes do not follow
+  - addresses behind the name with their scope and reverse name
+  - a guess at the server software, mod list, player counts, secure chat flags and an icon fingerprint
+  - `--dns-server` to choose the name server
 - Ready-made read-only RCON command sets (`--preset`), and several commands on one connection
 - Optional `settings.ini` with 27 settings, and `--config` to pick another file
 - Launchers for Windows, macOS and Linux in the `launchers` folder, with `boot.py` checking the system and the Python version
