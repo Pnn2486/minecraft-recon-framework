@@ -51,7 +51,6 @@ def non_negative_int(text: str) -> int:
 
 
 def protocol_choice(text: str) -> int | str:
-    """A protocol number, a Minecraft version such as 1.16.5, or the word "auto"."""
     text = text.strip()
     if text.lower() == AUTO_PROTOCOL:
         return AUTO_PROTOCOL
@@ -66,7 +65,6 @@ def protocol_choice(text: str) -> int | str:
 
 
 class _ListVersions(argparse.Action):
-    """Prints every known Minecraft release with its protocol number and ghost-mode support, then exits"""
 
     def __init__(self, option_strings, dest, **kwargs):
         super().__init__(option_strings, dest, nargs=0, default=argparse.SUPPRESS, **kwargs)
@@ -80,7 +78,6 @@ class _ListVersions(argparse.Action):
 
 
 def hostname(text: str) -> str:
-    """A non-empty host name or IP address without spaces or control characters"""
     value = text.strip()
     if not value or len(value) > 253:
         raise argparse.ArgumentTypeError("host must be 1 to 253 characters long")
@@ -125,7 +122,6 @@ def build_parser(cfg: dict | None = None) -> argparse.ArgumentParser:
 
 
 def _load_settings(argv: list[str] | None) -> None:
-    """Loads the settings file named by --config, or finds one, unless the caller already did"""
     early = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     early.add_argument("--config", default=None)
     explicit = early.parse_known_args(argv)[0].config

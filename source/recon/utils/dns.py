@@ -12,7 +12,6 @@ MAX_NAME_JUMPS = 16
 
 
 def system_servers() -> list[str]:
-    """Name servers from /etc/resolv.conf, empty on systems that have no such file"""
     try:
         with open("/etc/resolv.conf", encoding="utf-8", errors="replace") as handle:
             lines = handle.read().splitlines()
@@ -141,7 +140,6 @@ def _read_exact(sock: socket.socket, count: int) -> bytes:
 
 
 def lookup_srv(name: str, server: str | None = None, timeout: float = 3.0, port: int = 53) -> list[dict]:
-    """SRV records for a name, from the given name server or the system's (a public one when there is none)"""
     servers = [server] if server else (system_servers() or list(FALLBACK_SERVERS))
     last_error: Exception | None = None
     for candidate in servers[:3]:

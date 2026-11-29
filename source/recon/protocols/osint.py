@@ -28,7 +28,6 @@ def _number(value: Any) -> int | None:
 
 
 def address_scope(address: str) -> str:
-    """Says whether an address is on the internet or only inside a network"""
     ip = ipaddress.ip_address(address)
     if ip.is_loopback:
         return "loopback"
@@ -61,7 +60,6 @@ def _reverse_name(address: str, timeout: float) -> str | None:
 
 
 def resolve(host: str, port: int, timeout: float) -> list[dict]:
-    """The addresses behind a name, each with its scope and reverse name"""
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except (socket.gaierror, UnicodeError) as exc:
@@ -163,7 +161,6 @@ def _is_ip(text: str) -> bool:
 
 
 def osint_report(host: str, port: int = 25565, timeout: float = 5.0, dns_server: str | None = None) -> dict:
-    """Gathers what is public about a server using only DNS lookups and one ordinary status ping"""
     report: dict[str, Any] = {"target": {"host": host, "port": port}, "dns": {}}
     found = report["dns"]
     connect_host, connect_port = host, port
