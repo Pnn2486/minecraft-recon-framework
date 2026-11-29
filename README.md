@@ -390,7 +390,17 @@ Servers kick players who stand still for 15 minutes, so some players hold a clic
 {"t": 1700000000.80, "player": "Steve", "kind": "look"}
 ```
 
-`t` is in seconds (or use `tick` for server ticks), `player` is the name, and `kind` is anything you like (`swing`, `use`, `bell`, `lever`, `button`, `piston` and so on). The kinds `move`, `look` and `rotate` are counted as moving around, every other kind counts as a click.
+`t` is in seconds (or use `tick` for server ticks), `player` is the name, and `kind` says what the player did. Known names (and their aliases) are sorted into groups, and a name nobody knows counts as a click, so a log with its own words still works. `recon-afk --actions` prints the whole list, which includes the packet each action is and how it is used to stay online:
+
+| Group | Examples | What the tracker does with it |
+| :--- | :--- | :--- |
+| click | `swing`, `dig`, `use_item`, `place`, `interact`, `bell`, `lever`, `button`, `door`, `noteblock`, `container`, `jump`, `sneak`, `sprint` | judged for machine-like timing |
+| menu | `hotbar`, `inventory`, `drop`, `swap`, `pick`, `creative` | judged like clicks, and counted as variety |
+| talk | `chat`, `command`, `sign` | only counted as variety |
+| move | `move`, `look` | shows the player is not standing still |
+| passive | `keep_alive`, `teleport_confirm`, `settings`, `vehicle`, `pushed` | ignored, because the client or the world does it without the player |
+
+I could not read the server's own source from here, so the list says what each action *is*, not whether your server's idle timer (or a plugin such as an AFK plugin) counts it. That differs between versions and software.
 
 ```bash
 recon-afk events.jsonl                 # one table, then exit
@@ -399,7 +409,7 @@ recon-afk events.jsonl --json          # the same as JSON, for scripts
 recon-afk --demo                       # invented players, to see what it looks like
 ```
 
-Without pip, use `PYTHONPATH=source python3 -m recon.afk_monitor` instead of `recon-afk`. The table shows, for each player, a score from 0 to 1, the verdict (`likely macro`, `suspicious`, `active`, `idle` or `not enough data`), the clicks per second, the usual gap between clicks in ticks, how many gaps were nearly identical, how much the player looks around, how long they have been flagged (with `--follow`) and the first reason.
+Without pip, use `PYTHONPATH=source python3 -m recon.afk_monitor` instead of `recon-afk`. The table shows, for each player, a score from 0 to 1, the verdict (`likely macro`, `suspicious`, `active`, `idle` or `not enough data`), the most clicks in any one second (`PEAK`), the usual gap between clicks in ticks, how many gaps were nearly identical, how much the player looks around, how long they have been flagged (with `--follow`) and the first reason.
 
 **How the score is made.** Only the last 5 minutes are judged (`--window`). Clicks inside the same tick count once. The gaps between clicking ticks are measured in whole ticks, so timing finer than a tick, which a macro could add on purpose, changes nothing:
 
@@ -411,7 +421,17 @@ still   = 1 - min(1, moves per minute / 30) only when the log has look and move 
 score   = (0.30 gaps + 0.30 locked + 0.20 entropy + 0.20 still) / the weights that were used
 ```
 
-A score of `0.65` or more is `suspicious` (`--watch`) and `0.85` or more is a `likely macro` (`--flag`). More than 30 clicks a second counts as a macro by itself. A verdict needs at least 20 clicking ticks (`--min-events`) spread over a minute. Every number in the formula is a starting point, not a measured truth, so try them on your own server. They live in the `[afk]` section of `settings.ini` (section 6.5), for example `window = 600` to judge the last 10 minutes. `--window`, `--min-events`, `--watch` and `--flag` on the command line win over the file, and `--config` picks another file.
+A score of `0.65` or more is `suspicious` (`--watch`) and `0.85` or more is a `likely macro` (`--flag`). A verdict needs at least 20 clicking ticks (`--min-events`) spread over a minute. Every number in the formula is a starting point, not a measured truth, so try them on your own server. They live in the `[afk]` section of `settings.ini` (section 6.5), for example `window = 600` to judge the last 10 minutes. `--window`, `--min-events`, `--watch` and `--flag` on the command line win over the file, and `--config` picks another file. `--ignore NAME` leaves a player out, for example a staff member (repeat it for more names).
+
+**Speed.** A second with 20 or more clicks (`peak_cps`) is too fast for a hand, but only counts after 30 such seconds in the window (`peak_seconds`). A short burst never does, so fast hands and players from games like Geometry Dash, who keep 15 clicks a second up for a long time, are not caught. A player at 15 clicks a second never has a fast second at all. Many log plugins write two lines per click (for example a swing and an interact), so set `peak_cps` to double if yours does.
+
+**Safeguards against flagging the wrong player.** A steady rhythm alone is never enough to say `likely macro` when:
+
+* the clicks come so fast (usually one or two ticks apart) that a quick hand gives the same gaps as a machine
+* the player also looks around and moves
+* the player does 4 or more different kinds of things in the window (`varied_kinds`, `0` turns this off)
+
+In those cases the player stays `suspicious` and the reason says why. Only 30 seconds of 20 or more clicks a second gets past these safeguards, because no hand does that.
 
 The score is evidence, not proof. Farms, fishing rods and some real players also click evenly for a while, so read the reasons and look at the player before you punish anyone.
 
@@ -491,7 +511,9 @@ Every setting, its default and what it accepts. The file has the same list with 
 | `[afk]` | `cv_ref` | `0.35` | 0.01 to 10 | Spread of the gaps between clicks at which they look human. |
 | `[afk]` | `lock_floor` | `0.4` | 0 to 0.95 | Share of near-identical gaps that a human reaches by chance. |
 | `[afk]` | `still_ref` | `30` | 1 to 10000 | Look and move events per minute at which a player looks like they play. |
-| `[afk]` | `hard_cps` | `30` | 1 to 10000 | Clicks per second that nobody keeps up by hand, more is a macro by itself. |
+| `[afk]` | `peak_cps` | `20` | 1 to 10000 | A second with this many clicks or more counts as too fast for a hand. |
+| `[afk]` | `peak_seconds` | `30` | 1 to 86400 | How many such seconds it takes before it counts. A short burst is not enough. |
+| `[afk]` | `varied_kinds` | `4` | 0 to 50 | A player who does this many different kinds of things is never called a likely macro. `0` turns it off. |
 | `[afk]` | `weight_gaps`, `weight_locked`, `weight_entropy`, `weight_still` | `0.3`, `0.3`, `0.2`, `0.2` | 0 to 1 each | How much each signal counts in the score. Only their sizes compared to each other matter. |
 
 ## 7. When something goes wrong
@@ -561,6 +583,7 @@ Please read this before relying on the tool.
     - `cli.py` - argument parser, validation & dispatch entry point
     - `gui.py` - local web interface server (`recon-gui`)
     - `afk.py` - the AFK score and the tracker that keeps the recent events of every player
+    - `afk_actions.py` - the list of action kinds, what each is, and the group it belongs to
     - `afk_monitor.py` - `recon-afk`: reads the log and shows the live table
     - `settings.py` - reads `settings.ini` (the table of every setting, its default and its limits)
     - **web** - the page the web interface shows (`index.html`, `style.css`, `app.js`, `favicon.svg`, and the Inter font files with their license)

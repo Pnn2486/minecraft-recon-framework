@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from recon import afk, afk_monitor, settings
+from recon import afk, afk_actions, afk_monitor, settings
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -71,7 +71,61 @@ class TestScore(unittest.TestCase):
         self.assertEqual(report.verdict, afk.MACRO)
         self.assertGreater(report.cps, 100)
         self.assertLess(report.active_ticks, len(times) / 3)
-        self.assertTrue(any("more than a hand" in reason for reason in report.reasons))
+        self.assertGreaterEqual(report.fast_seconds, 30)
+        self.assertTrue(any("seconds with 20 or more clicks" in reason for reason in report.reasons))
+
+    def test_fifteen_clicks_a_second_by_hand_is_never_a_macro(self) -> None:
+        rng = random.Random(5)
+        times, now = [], 1000.0
+        while now < 1000 + 600:
+            now += rng.uniform(0.05, 0.08)
+            times.append(now)
+        report = _judge(times)
+        self.assertEqual(report.fast_seconds, 0)
+        self.assertNotEqual(report.verdict, afk.MACRO)
+
+    def test_a_short_burst_of_fast_clicks_is_not_enough(self) -> None:
+        times = [1000.0 + i * 1.0 for i in range(100)]
+        times += [1100.0 + i * 0.04 for i in range(25 * 25)]  # 25 seconds at 25 clicks a second
+        report = _judge(times)
+        self.assertEqual(report.fast_seconds, 25)
+        self.assertNotEqual(report.verdict, afk.MACRO)
+        self.assertTrue(any("It takes 30" in reason for reason in report.reasons))
+
+    def test_the_time_needed_is_a_setting(self) -> None:
+        times = [1000.0 + i * 1.0 for i in range(100)]
+        times += [1100.0 + i * 0.04 for i in range(25 * 25)]
+        limits = afk.Limits(window=1e6, peak_seconds=20)
+        self.assertEqual(afk.judge("P", times, [], times[-1] + 0.5, limits, False).verdict, afk.MACRO)
+        limits = afk.Limits(window=1e6, peak_cps=30)
+        self.assertEqual(afk.judge("P", times, [], times[-1] + 0.5, limits, False).fast_seconds, 0)
+
+    def test_a_steady_pace_is_held_back_when_the_player_also_does_other_things(self) -> None:
+        times = _times(lambda: 1.0, 120)
+        macro = afk.judge("P", times, [], times[-1] + 0.5, afk.Limits(window=1e6), False)
+        self.assertEqual(macro.verdict, afk.MACRO)
+        varied = afk.judge("P", times, [], times[-1] + 0.5, afk.Limits(window=1e6), False, frozenset({"swing", "place", "hotbar", "chat"}))
+        self.assertEqual(varied.verdict, afk.SUSPICIOUS)
+        self.assertTrue(any("different kinds" in reason for reason in varied.reasons))
+        off = afk.judge("P", times, [], times[-1] + 0.5, afk.Limits(window=1e6, varied_kinds=0), False, frozenset({"swing", "place", "hotbar", "chat"}))
+        self.assertEqual(off.verdict, afk.MACRO)
+
+    def test_a_steady_pace_is_held_back_when_the_player_looks_around(self) -> None:
+        times = _times(lambda: 1.0, 120)
+        moves = _times(lambda: 0.5, 240)
+        report = afk.judge("P", times, moves, times[-1] + 0.5, afk.Limits(window=1e6), True)
+        self.assertNotEqual(report.verdict, afk.MACRO)
+
+    def test_very_fast_gaps_cannot_prove_a_machine(self) -> None:
+        times = _times(lambda: 0.05, 2000)
+        report = afk.judge("P", times, [], times[-1] + 0.5, afk.Limits(window=1e6, peak_cps=40), False)
+        self.assertEqual(report.median_gap_ticks, 1)
+        self.assertEqual(report.verdict, afk.SUSPICIOUS)
+
+    def test_every_tick_for_half_a_minute_is_a_macro(self) -> None:
+        times = _times(lambda: 0.05, 2000)
+        report = _judge(times)
+        self.assertEqual(report.verdict, afk.MACRO)
 
     def test_too_little_data_gives_no_verdict(self) -> None:
         report = _judge(_times(lambda: 1.0, 10))
@@ -89,6 +143,58 @@ class TestScore(unittest.TestCase):
                 score = _judge(_times(gap, 1200)).score
                 self.assertIsNotNone(score)
                 self.assertTrue(0.0 <= score <= 1.0)  # type: ignore[operator]
+
+
+class TestActions(unittest.TestCase):
+    def test_every_name_and_alias_is_known_once(self) -> None:
+        seen: dict[str, str] = {}
+        for action in afk_actions.ACTIONS:
+            for name in (action.kind, *action.aliases):
+                self.assertNotIn(name, seen, f"{name} is used by {seen.get(name)} and {action.kind}")
+                seen[name] = action.kind
+                self.assertEqual(name, name.lower())
+            self.assertIn(action.category, afk_actions.CATEGORIES)
+
+    def test_names_are_matched_loosely(self) -> None:
+        self.assertEqual(afk_actions.canonical("Right-Click"), "use_item")
+        self.assertEqual(afk_actions.canonical("  BELL "), "bell")
+        self.assertEqual(afk_actions.category("something_new"), afk_actions.CLICK)
+        self.assertEqual(afk_actions.canonical("Something New"), "something new")
+
+    def test_the_table_lists_everything(self) -> None:
+        text = afk_actions.table()
+        for action in afk_actions.ACTIONS:
+            self.assertIn(action.kind, text)
+
+    def test_passive_actions_do_not_count_and_talk_only_adds_variety(self) -> None:
+        tracker = afk.Tracker()
+        for i in range(30):
+            tracker.add("A", 1000 + i, "keep_alive")
+            tracker.add("B", 1000 + i, "chat")
+            tracker.add("C", 1000 + i, "move")
+        self.assertNotIn("A", tracker.clicks)
+        self.assertEqual(len(tracker.clicks["B"]), 0)
+        self.assertEqual(len(tracker.seen["B"]), 30)
+        self.assertEqual(len(tracker.moves["C"]), 30)
+
+    def test_ignored_players_are_left_out(self) -> None:
+        tracker = afk.Tracker(ignore=["staffmember"])
+        tracker.add("StaffMember", 1000, "swing")
+        tracker.add("Other", 1000, "swing")
+        self.assertEqual(list(tracker.clicks), ["Other"])
+
+    def test_the_command_line_ignores_and_lists(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "e.jsonl"
+            log.write_text("\n".join(json.dumps({"t": 1000 + i, "player": "Admin", "kind": "bell"}) for i in range(120)) + "\n")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                afk_monitor.main([str(log), "--json", "--ignore", "admin", "--config", str(ROOT / "settings.ini")])
+            self.assertEqual(json.loads(out.getvalue())["players"], [])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(afk_monitor.main(["--actions"]), 0)
+        self.assertIn("bell", out.getvalue())
 
 
 class TestTracker(unittest.TestCase):

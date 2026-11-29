@@ -4,16 +4,19 @@ import json
 import math
 import re
 from collections import Counter, deque
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from . import afk_actions
+
 TICK_SECONDS = 0.05  # the server only reacts once per tick, so timing finer than this carries no information
-MOVES = frozenset({"move", "look", "rotate"})  # every other kind of event counts as a click, a bell ring, a lever pull and so on
 NAME = re.compile(r"^[A-Za-z0-9_.\\-]{1,32}$")
 MAX_LINE = 4096
 MAX_PLAYERS = 5000
 MAX_EVENTS = 40000  # per player, so a flood in the log cannot eat the memory
 INTERVAL_BINS = 32
+FAST_GAP_TICKS = 2  # at this pace human hands and machines both give gaps of one or two ticks
 DEFAULT_WEIGHTS = (0.30, 0.30, 0.20, 0.20)
 IDLE, ACTIVE, SUSPICIOUS, MACRO, TOO_LITTLE = "idle", "active", "suspicious", "likely macro", "not enough data"
 
@@ -30,7 +33,9 @@ class Limits:
     cv_ref: float = 0.35  # spread of the gaps (std / mean) at which the gaps look human
     lock_floor: float = 0.4  # share of near-identical gaps that a human reaches by chance
     still_ref: float = 30.0  # look and move events per minute at which a player looks like they play
-    hard_cps: float = 30.0
+    peak_cps: float = 20.0  # a second with this many clicks or more counts as too fast for a hand
+    peak_seconds: int = 30  # how many such seconds it takes before it counts for anything
+    varied_kinds: int = 4  # a player who does this many different kinds of things is not held to be a macro
     weights: tuple[float, float, float, float] = DEFAULT_WEIGHTS  # gaps, locked gaps, entropy, standing still
 
     @classmethod
@@ -45,7 +50,9 @@ class Limits:
             cv_ref=float(section["cv_ref"]),
             lock_floor=float(section["lock_floor"]),
             still_ref=float(section["still_ref"]),
-            hard_cps=float(section["hard_cps"]),
+            peak_cps=float(section["peak_cps"]),
+            peak_seconds=int(section["peak_seconds"]),
+            varied_kinds=int(section["varied_kinds"]),
             weights=(float(section["weight_gaps"]), float(section["weight_locked"]), float(section["weight_entropy"]), float(section["weight_still"])),
         )
 
@@ -59,6 +66,9 @@ class Report:
     active_ticks: int = 0
     span: float = 0.0
     cps: float = 0.0
+    peak_cps: int = 0
+    fast_seconds: int = 0
+    kinds: int = 0
     median_gap_ticks: int | None = None
     gap_cv: float | None = None
     locked_share: float | None = None
@@ -84,7 +94,7 @@ def entropy_bits(values: list[int]) -> float:
     return max(0.0, -sum(count / total * math.log2(count / total) for count in counts.values()))
 
 
-def judge(player: str, clicks: list[float], moves: list[float], now: float, cfg: Limits = DEFAULTS, track_moves: bool = True) -> Report:
+def judge(player: str, clicks: list[float], moves: list[float], now: float, cfg: Limits = DEFAULTS, track_moves: bool = True, kinds: frozenset[str] = frozenset()) -> Report:
     """The verdict for one player from the times (in seconds) of their clicks and moves inside the window"""
     start = now - cfg.window
     clicks = [t for t in clicks if t >= start]
@@ -98,6 +108,10 @@ def judge(player: str, clicks: list[float], moves: list[float], now: float, cfg:
     report.active_ticks = len(ticks)
     report.span = round(clicks[-1] - clicks[0], 1)
     report.cps = round(len(clicks) / max(report.span, 1.0), 2)
+    per_second = Counter(int(t) for t in clicks)
+    report.peak_cps = max(per_second.values())
+    report.fast_seconds = sum(1 for count in per_second.values() if count >= cfg.peak_cps)
+    report.kinds = len(kinds)
     gaps = [b - a for a, b in zip(ticks, ticks[1:], strict=False)]
     if len(gaps) < cfg.min_events or report.span < cfg.min_span:
         report.reasons.append(f"needs at least {cfg.min_events} active ticks over {cfg.min_span:.0f} s")
@@ -126,15 +140,29 @@ def judge(player: str, clicks: list[float], moves: list[float], now: float, cfg:
 
     report.median_gap_ticks, report.gap_cv, report.locked_share, report.entropy_bits = median, round(cv, 3), round(locked, 3), round(bits, 2)
     report.parts = {key: round(value, 3) for key, value in parts.items()}
-    if report.cps > cfg.hard_cps:
+    sustained = report.fast_seconds >= cfg.peak_seconds
+    if sustained:
         score = max(score, cfg.flag)
-        report.reasons.append(f"{report.cps:.0f} clicks per second is more than a hand can keep up")
+        report.reasons.append(f"{report.fast_seconds} seconds with {cfg.peak_cps:.0f} or more clicks, the most was {report.peak_cps} in one second")
+    elif report.peak_cps >= cfg.peak_cps:
+        report.reasons.append(f"{report.fast_seconds} fast second(s), a hand can manage that for a short time. It takes {cfg.peak_seconds}")
     if cv < 0.1:
         report.reasons.append(f"the gaps between clicks barely change (spread {cv:.2f})")
     if locked > 0.9:
         report.reasons.append(f"{locked:.0%} of the gaps are within {tolerance} tick of {median} ticks")
     if track_moves and parts["still"] > 0.9:
         report.reasons.append("the player does not look around or move")
+    if score >= cfg.flag and not sustained:
+        held = []
+        if median <= FAST_GAP_TICKS:
+            held.append("the clicks come so fast that a fast hand looks the same")
+        if track_moves and parts["still"] < 0.5:
+            held.append("the player also looks around and moves")
+        if cfg.varied_kinds > 0 and len(kinds) >= cfg.varied_kinds:
+            held.append(f"the player does {len(kinds)} different kinds of things")
+        if held:
+            score = math.nextafter(cfg.flag, 0)
+            report.reasons.append("not called a macro because " + " and ".join(held))
     report.score = round(score, 3)
     report.verdict = MACRO if score >= cfg.flag else SUSPICIOUS if score >= cfg.watch else ACTIVE
     return report
@@ -142,24 +170,34 @@ def judge(player: str, clicks: list[float], moves: list[float], now: float, cfg:
 
 class Tracker:
 
-    def __init__(self, cfg: Limits = DEFAULTS) -> None:
+    def __init__(self, cfg: Limits = DEFAULTS, ignore: Iterable[str] = ()) -> None:
         self.cfg = cfg
+        self.ignore = {name.lower() for name in ignore}
         self.clicks: dict[str, deque[float]] = {}
         self.moves: dict[str, deque[float]] = {}
+        self.seen: dict[str, deque[tuple[float, str]]] = {}
         self.latest = 0.0
         self.skipped = 0
         self.any_moves = False
 
     def add(self, player: str, seconds: float, kind: str = "action") -> None:
-        table = self.moves if kind in MOVES else self.clicks
-        if kind in MOVES:
-            self.any_moves = True
+        name = afk_actions.canonical(kind)
+        group = afk_actions.category(name)
+        if group == afk_actions.PASSIVE or player.lower() in self.ignore:
+            return
         if player not in self.clicks and len(self.clicks) >= MAX_PLAYERS:
             self.skipped += 1
             return
         self.clicks.setdefault(player, deque(maxlen=MAX_EVENTS))
         self.moves.setdefault(player, deque(maxlen=MAX_EVENTS))
-        table[player].append(seconds)
+        self.seen.setdefault(player, deque(maxlen=MAX_EVENTS))
+        if group == afk_actions.MOVE:
+            self.any_moves = True
+            self.moves[player].append(seconds)
+        else:
+            self.seen[player].append((seconds, name))
+            if group != afk_actions.TALK:
+                self.clicks[player].append(seconds)
         self.latest = max(self.latest, seconds)
 
     def add_line(self, line: str) -> bool:
@@ -188,7 +226,10 @@ class Tracker:
             for times in table.values():
                 while times and times[0] < start:
                     times.popleft()
-        out = [judge(name, list(self.clicks[name]), list(self.moves.get(name, ())), now, self.cfg, self.any_moves) for name in self.clicks]
+        for events in self.seen.values():
+            while events and events[0][0] < start:
+                events.popleft()
+        out = [judge(name, list(self.clicks[name]), list(self.moves.get(name, ())), now, self.cfg, self.any_moves, frozenset(kind for _, kind in self.seen[name])) for name in self.clicks]
         return sorted(out, key=lambda r: (-(r.score if r.score is not None else -1), r.player.lower()))
 
 

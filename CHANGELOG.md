@@ -13,8 +13,12 @@ All notable changes are listed here, newest first. Version numbers go major.mino
   - scores how regular the gaps between clicks are, counted in whole ticks, plus how much the player looks around
   - `--follow` for a live view, `--json` for scripts, `--demo` to try it with invented players
   - the window and every other limit are in the `[afk]` section of `settings.ini`
+  - a second with 20 or more clicks only counts after 30 such seconds (`peak_cps`, `peak_seconds`), so short bursts and fast players are not flagged
+  - safeguards: a steady rhythm is not called a macro when the clicks are too fast to tell from a quick hand, when the player also looks around, or does 4 or more different kinds of things (`varied_kinds`)
+  - a list of known actions (`--actions`): clicks, bells, levers, buttons, hotbar, inventory, chat and more, and things that are ignored because they happen without the player (keep-alives, vehicles, being pushed by water)
+  - `--ignore NAME` leaves a player out, for example a staff member
 - Ready-made read-only RCON command sets (`--preset`), and several commands on one connection
-- Optional `settings.ini` with 40 settings, and `--config` to pick another file
+- Optional `settings.ini` with 42 settings, and `--config` to pick another file
 - Launchers for Windows, macOS and Linux in the `launchers` folder, with `boot.py` checking the system and the Python version
 - `SECURITY.md`, this changelog and issue and pull request templates
 - Tests on more systems: Ubuntu 22.04 and 24.04, Windows 2022, 2025 and 11 ARM, macOS 15, 26 and Intel, ARM Linux, and 25 Linux distribution containers

@@ -9,7 +9,7 @@ import sys
 import time
 from dataclasses import replace
 from pathlib import Path
-from recon import afk, settings
+from recon import afk, afk_actions, settings
 from recon.afk import Limits, Report, Tracker
 
 VERSION_TEXT = "recon-afk 1.0"
@@ -92,14 +92,14 @@ def duration(seconds: float) -> str:
 def render(reports: list[Report], tracker: Tracker, flagged: dict[str, float] | None, now: float, color: bool, width: int = 100) -> str:
     totals = afk.summary(reports)
     head = f"recon-afk  window {tracker.cfg.window:.0f} s   players {totals['players']}   likely macro {totals[afk.MACRO]}   suspicious {totals[afk.SUSPICIOUS]}   active {totals[afk.ACTIVE]}   skipped lines {tracker.skipped}"
-    columns = f"{'PLAYER':<16} {'VERDICT':<16} {'SCORE':<16} {'CPS':>6} {'GAP':>5} {'LOCK':>5} {'MOVE/MIN':>8}" + (f" {'FLAGGED':>8}" if flagged is not None else "") + "  WHY"
+    columns = f"{'PLAYER':<16} {'VERDICT':<16} {'SCORE':<16} {'PEAK':>6} {'GAP':>5} {'LOCK':>5} {'MOVE/MIN':>8}" + (f" {'FLAGGED':>8}" if flagged is not None else "") + "  WHY"
     lines = [head, "", columns]
     for report in reports:
         score = "-" if report.score is None else f"{math.floor(report.score * 100) / 100:.2f} {bar(report.score)}"  # cut, not rounded, so 0.849 does not look like the 0.85 limit
         gap = "-" if report.median_gap_ticks is None else f"{report.median_gap_ticks}t"
         lock = "-" if report.locked_share is None else f"{report.locked_share:.0%}"
         move = "-" if report.moves_per_minute is None else f"{report.moves_per_minute:g}"
-        row = f"{report.player:<16} {report.verdict:<16} {score:<16} {report.cps:>6.1f} {gap:>5} {lock:>5} {move:>8}"
+        row = f"{report.player:<16} {report.verdict:<16} {score:<16} {report.peak_cps:>6d} {gap:>5} {lock:>5} {move:>8}"
         if flagged is not None:
             row += f" {duration(now - flagged[report.player]) if report.player in flagged else '-':>8}"
         row += "  " + (report.reasons[0] if report.reasons else "")
@@ -124,6 +124,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--min-events", type=int, default=None, help="Active ticks needed for a verdict (default: min_events in settings.ini, 20)")
     parser.add_argument("--watch", type=float, default=None, help="Score from which a player is suspicious (default: watch in settings.ini, 0.65)")
     parser.add_argument("--flag", type=float, default=None, help="Score from which a player is a likely macro (default: flag in settings.ini, 0.85)")
+    parser.add_argument("--ignore", action="append", default=[], metavar="NAME", help="Leave this player out, for example a staff member. Repeat the option for more names")
+    parser.add_argument("--actions", action="store_true", help="Print the kinds of actions that are known, what each one is, and exit")
     parser.add_argument("--no-color", action="store_true", help="No colors")
     return parser
 
@@ -161,6 +163,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[!] {exc}", file=sys.stderr)
         return 2
     args = build_parser().parse_args(argv)
+    if args.actions:
+        print(afk_actions.table())
+        return 0
     cfg = _limits(args)
     if not args.demo and args.log is None:
         print("recon-afk: give a log file, or use --demo to see invented players", file=sys.stderr)
@@ -170,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if os.name == "nt":
         os.system("")  # lets the Windows console understand colors and clearing
-    tracker = Tracker(cfg)
+    tracker = Tracker(cfg, args.ignore)
     reader = None if args.demo else LogReader(args.log)
     feed = None
     if args.demo:
