@@ -22,20 +22,19 @@ IDLE, ACTIVE, SUSPICIOUS, MACRO, TOO_LITTLE = "idle", "active", "suspicious", "l
 class Limits:
     """Every number the verdict depends on. They are starting points, change them to fit your server"""
 
-    window: float = 300.0  # seconds of history that are judged, 5 minutes
+    window: float = 300.0
     min_events: int = 20  # active ticks needed before a verdict means anything
-    min_span: float = 60.0  # seconds the activity must cover
-    watch: float = 0.65  # score from which a player is called suspicious
-    flag: float = 0.85  # score from which a player is called a likely macro
+    min_span: float = 60.0
+    watch: float = 0.65
+    flag: float = 0.85
     cv_ref: float = 0.35  # spread of the gaps (std / mean) at which the gaps look human
     lock_floor: float = 0.4  # share of near-identical gaps that a human reaches by chance
     still_ref: float = 30.0  # look and move events per minute at which a player looks like they play
-    hard_cps: float = 30.0  # clicks per second that nobody keeps up by hand
+    hard_cps: float = 30.0
     weights: tuple[float, float, float, float] = DEFAULT_WEIGHTS  # gaps, locked gaps, entropy, standing still
 
     @classmethod
     def from_settings(cls, values: dict) -> "Limits":
-        """The limits from the [afk] section of the settings (the values the settings module gives back)"""
         section = values["afk"]
         return cls(
             window=float(section["window"]),
@@ -142,7 +141,6 @@ def judge(player: str, clicks: list[float], moves: list[float], now: float, cfg:
 
 
 class Tracker:
-    """Keeps the recent events of every player and judges them on request"""
 
     def __init__(self, cfg: Limits = DEFAULTS) -> None:
         self.cfg = cfg
@@ -184,7 +182,6 @@ class Tracker:
         return True
 
     def reports(self, now: float | None = None) -> list[Report]:
-        """One report per player, the most suspicious first"""
         now = self.latest if now is None else max(now, self.latest)
         start = now - self.cfg.window
         for table in (self.clicks, self.moves):

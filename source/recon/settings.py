@@ -18,7 +18,7 @@ FALSE_WORDS = {"0", "false", "no", "off"}
 
 
 class SettingsError(ValueError):
-    """The settings file can not be used, the message says why and where"""
+    pass
 
 
 # section -> name -> (kind, default, lowest, highest)
@@ -132,7 +132,6 @@ def _convert(section: str, name: str, raw: str, origin: str) -> object:
 
 
 def parse(text: str, origin: str = FILE_NAME) -> Values:
-    """Reads the text of a settings file and gives back every value, filled in with the defaults"""
     parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"), strict=True)
     try:
         parser.read_string(text)
@@ -193,7 +192,6 @@ def get(section: str, name: str):
 
 
 def origin() -> str | None:
-    """The file the current settings came from, or None for the built-in values"""
     return _origin
 
 
@@ -207,7 +205,6 @@ def use(values: Values, source: str | None = None) -> None:
 
 
 def use_file(path: str | os.PathLike | None = None) -> None:
-    """Finds and loads the settings file (or keeps the built-in values) and makes it the current one"""
     found = find_file(str(path) if path else None)
     if found is None:
         use(defaults(), None)

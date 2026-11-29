@@ -19,7 +19,6 @@ COLORS = {afk.MACRO: "31", afk.SUSPICIOUS: "33", afk.ACTIVE: "32", afk.TOO_LITTL
 
 
 class LogReader:
-    """Reads the lines that were added to a JSON lines file since the last call"""
 
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -47,7 +46,6 @@ class LogReader:
 
 
 class DemoFeed:
-    """Invented players so the table can be tried without a server: one human and four kinds of machine"""
 
     def __init__(self, now: float, seed: int | None = None) -> None:
         self.rng = random.Random(seed)
