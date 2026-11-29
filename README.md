@@ -282,6 +282,8 @@ The server status tool tells you whether the server is online, which Minecraft v
 
 The console tool sends commands to your server over RCON. It also has a few ready-made sets of read-only commands (overview, performance, plugins, players and world) in case you just want a quick look without typing anything.
 
+`recon-afk` is a separate tool that shows which players only click by machine, such as AFK bots and bell ringers, from a log of their actions (section 5.4).
+
 The test player joins the server without doing anything, shows you the chat messages it receives and can print a report about the session afterwards. It reads normal chat, system messages and signed player messages, for 46 versions between 1.8 and 26.1. It only works on servers that have `online-mode=false`, because it cannot log in to servers that check accounts with Mojang.
 
 ## 4. The web page and the launchers
@@ -376,6 +378,43 @@ If you installed the project with pip, you can type `recon` instead of the long 
 * **Exit code `2`:** Invalid or missing mandatory CLI flag, or a value out of range (for example a port outside 1-65535, or a timeout of 0 or less).
 * **Exit code `130`:** Operator `SIGINT` (`Ctrl+C`) termination.
 
+### 5.4 Finding AFK bots and bell ringers (`recon-afk`)
+
+Servers kick players who stand still for 15 minutes, so some players hold a click down with an auto clicker, ring a bell or push a lever on a timer. The server only reacts once per tick (every 0.05 seconds), so 150 clicks a second still look like one click per tick, and a machine repeats the exact same gap again and again. A person never does. `recon-afk` measures that.
+
+**It reads a log, it does not listen to the network.** The packets players send to the server are only seen by the server, and the test player of this project only sees what the server sends back. So the events have to come from the server side, for example a small plugin or a proxy that writes one JSON object per line:
+
+```json
+{"t": 1700000000.55, "player": "Steve", "kind": "swing"}
+{"tick": 34000123, "player": "Steve", "kind": "bell"}
+{"t": 1700000000.80, "player": "Steve", "kind": "look"}
+```
+
+`t` is in seconds (or use `tick` for server ticks), `player` is the name, and `kind` is anything you like (`swing`, `use`, `bell`, `lever`, `button`, `piston` and so on). The kinds `move`, `look` and `rotate` are counted as moving around, every other kind counts as a click.
+
+```bash
+recon-afk events.jsonl                 # one table, then exit
+recon-afk events.jsonl --follow        # live table, refreshed every second, Ctrl+C to stop
+recon-afk events.jsonl --json          # the same as JSON, for scripts
+recon-afk --demo                       # invented players, to see what it looks like
+```
+
+Without pip, use `PYTHONPATH=source python3 -m recon.afk_monitor` instead of `recon-afk`. The table shows, for each player, a score from 0 to 1, the verdict (`likely macro`, `suspicious`, `active`, `idle` or `not enough data`), the clicks per second, the usual gap between clicks in ticks, how many gaps were nearly identical, how much the player looks around, how long they have been flagged (with `--follow`) and the first reason.
+
+**How the score is made.** Only the last 5 minutes are judged (`--window`). Clicks inside the same tick count once. The gaps between clicking ticks are measured in whole ticks, so timing finer than a tick, which a macro could add on purpose, changes nothing:
+
+```
+gaps    = 1 - min(1, spread / 0.35)         spread = standard deviation of the gaps / their average
+locked  = max(0, (share - 0.4) / 0.6)       share  = part of the gaps within 10 % (at least 1 tick) of the median gap
+entropy = 1 - bits / 5                      bits   = Shannon entropy of the gaps in ticks, 5 bits is the most
+still   = 1 - min(1, moves per minute / 30) only when the log has look and move events at all
+score   = (0.30 gaps + 0.30 locked + 0.20 entropy + 0.20 still) / the weights that were used
+```
+
+A score of `0.65` or more is `suspicious` (`--watch`) and `0.85` or more is a `likely macro` (`--flag`). More than 30 clicks a second counts as a macro by itself. A verdict needs at least 20 clicking ticks (`--min-events`) spread over a minute. Every number in the formula is a starting point, not a measured truth, so try them on your own server. They live in the `[afk]` section of `settings.ini` (section 6.5), for example `window = 600` to judge the last 10 minutes. `--window`, `--min-events`, `--watch` and `--flag` on the command line win over the file, and `--config` picks another file.
+
+The score is evidence, not proof. Farms, fishing rods and some real players also click evenly for a while, so read the reasons and look at the player before you punish anyone.
+
 ## 6. The settings file
 
 Most limits and defaults can be changed in one plain text file, `settings.ini`, in the main folder of the project. Open it in any text editor, change a value, save it and start the program again. The file is optional. If you delete it, the built-in values are used, and they are the same as the ones in the shipped file. Lines that start with `#` are comments that explain each setting.
@@ -444,6 +483,16 @@ Every setting, its default and what it accepts. The file has the same list with 
 | `[output]` | `show_keep_alives` | `true` | true or false | Show a line each time the test player answers a keep-alive. |
 | `[diagnostics]` | `top_packets` | `12` | 1 to 100 | How many of the most common packets the report lists. |
 | `[diagnostics]` | `max_undecoded_samples` | `5` | 0 to 50 | How many undecoded chat packets get a preview in the report. |
+| `[afk]` | `window` | `300` | 10 to 86400 | Seconds of history that `recon-afk` judges. |
+| `[afk]` | `min_events` | `20` | 2 to 10000 | Clicking ticks needed before a verdict means anything. |
+| `[afk]` | `min_span` | `60` | 1 to 86400 | Seconds the clicking must cover before a verdict means anything. |
+| `[afk]` | `watch` | `0.65` | 0 to 1 | Score from which a player is called suspicious. |
+| `[afk]` | `flag` | `0.85` | 0 to 1 | Score from which a player is called a likely macro. |
+| `[afk]` | `cv_ref` | `0.35` | 0.01 to 10 | Spread of the gaps between clicks at which they look human. |
+| `[afk]` | `lock_floor` | `0.4` | 0 to 0.95 | Share of near-identical gaps that a human reaches by chance. |
+| `[afk]` | `still_ref` | `30` | 1 to 10000 | Look and move events per minute at which a player looks like they play. |
+| `[afk]` | `hard_cps` | `30` | 1 to 10000 | Clicks per second that nobody keeps up by hand, more is a macro by itself. |
+| `[afk]` | `weight_gaps`, `weight_locked`, `weight_entropy`, `weight_still` | `0.3`, `0.3`, `0.2`, `0.2` | 0 to 1 each | How much each signal counts in the score. Only their sizes compared to each other matter. |
 
 ## 7. When something goes wrong
 
@@ -511,6 +560,8 @@ Please read this before relying on the tool.
   - **recon** - core Python package (PEP 420)
     - `cli.py` - argument parser, validation & dispatch entry point
     - `gui.py` - local web interface server (`recon-gui`)
+    - `afk.py` - the AFK score and the tracker that keeps the recent events of every player
+    - `afk_monitor.py` - `recon-afk`: reads the log and shows the live table
     - `settings.py` - reads `settings.ini` (the table of every setting, its default and its limits)
     - **web** - the page the web interface shows (`index.html`, `style.css`, `app.js`, `favicon.svg`, and the Inter font files with their license)
     - `exceptions.py` - structured exception hierarchy (`ReconError`, etc.)
@@ -556,6 +607,7 @@ Please read this before relying on the tool.
   - `run_in_container.sh` - runs the tests inside one of those images
   - `test_boot.py` - tests for the launcher: system detection, install hints and the launcher files
   - `test_settings.py` - tests for the settings file and everything that reads it
+  - `test_afk.py` - tests for the AFK score, the log reader and the table
   - `test_chat.py` - tests for the NBT and text readers, the chat decoder, diagnostics and RCON presets
 
 - `settings.ini` - optional settings (limits and defaults), see section 6

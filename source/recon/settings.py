@@ -63,6 +63,21 @@ SPEC: dict[str, dict[str, tuple]] = {
         "top_packets": ("int", 12, 1, 100),
         "max_undecoded_samples": ("int", 5, 0, 50),
     },
+    "afk": {
+        "window": ("float", 300.0, 10, 86400),
+        "min_events": ("int", 20, 2, 10000),
+        "min_span": ("float", 60.0, 1, 86400),
+        "watch": ("float", 0.65, 0, 1),
+        "flag": ("float", 0.85, 0, 1),
+        "cv_ref": ("float", 0.35, 0.01, 10),
+        "lock_floor": ("float", 0.4, 0, 0.95),
+        "still_ref": ("float", 30.0, 1, 10000),
+        "hard_cps": ("float", 30.0, 1, 10000),
+        "weight_gaps": ("float", 0.3, 0, 1),
+        "weight_locked": ("float", 0.3, 0, 1),
+        "weight_entropy": ("float", 0.2, 0, 1),
+        "weight_still": ("float", 0.2, 0, 1),
+    },
 }
 
 Values = dict[str, dict[str, object]]

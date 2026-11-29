@@ -8,8 +8,13 @@ All notable changes are listed here, newest first. Version numbers go major.mino
 - Local web interface (`recon-gui`) for server status, server details, the RCON console and the test player, with saved server tiles
 - Chat decoding for the test player: player, system and disguised chat, including the text format of 1.20.3 and newer
 - Session diagnostics report for the test player (`--diagnostics`)
+- `recon-afk`, a live table of which players only click by machine (AFK bots, bell ringers, lever timers):
+  - reads a log of player actions, one JSON object per line, because only the server sees what players send
+  - scores how regular the gaps between clicks are, counted in whole ticks, plus how much the player looks around
+  - `--follow` for a live view, `--json` for scripts, `--demo` to try it with invented players
+  - the window and every other limit are in the `[afk]` section of `settings.ini`
 - Ready-made read-only RCON command sets (`--preset`), and several commands on one connection
-- Optional `settings.ini` with 27 settings, and `--config` to pick another file
+- Optional `settings.ini` with 40 settings, and `--config` to pick another file
 - Launchers for Windows, macOS and Linux in the `launchers` folder, with `boot.py` checking the system and the Python version
 - `SECURITY.md`, this changelog and issue and pull request templates
 - Tests on more systems: Ubuntu 22.04 and 24.04, Windows 2022, 2025 and 11 ARM, macOS 15, 26 and Intel, ARM Linux, and 25 Linux distribution containers

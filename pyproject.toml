@@ -36,6 +36,7 @@ dependencies = []
 
 [project.scripts]
 recon = "recon.cli:main"
+recon-afk = "recon.afk_monitor:main"
 
 [project.gui-scripts]
 recon-gui = "recon.gui:main"
