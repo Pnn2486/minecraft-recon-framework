@@ -36,6 +36,10 @@ class Limits:
     peak_cps: float = 20.0  # a second with this many clicks or more counts as too fast for a hand
     peak_seconds: int = 30  # how many such seconds it takes before it counts for anything
     varied_kinds: int = 4  # a player who does this many different kinds of things is not held to be a macro
+    kick_cps: float = 70.0  # clicks in one second that no hand makes, the only evidence good enough to kick on
+    kick_seconds: int = 30  # how many such seconds it takes
+    kick_after: float = 60.0  # seconds a player stays a likely macro before a kick
+    kick_limit: int = 3  # most kicks in one minute
     weights: tuple[float, float, float, float] = DEFAULT_WEIGHTS  # gaps, locked gaps, entropy, standing still
 
     @classmethod
@@ -53,6 +57,10 @@ class Limits:
             peak_cps=float(section["peak_cps"]),
             peak_seconds=int(section["peak_seconds"]),
             varied_kinds=int(section["varied_kinds"]),
+            kick_cps=float(section["kick_cps"]),
+            kick_seconds=int(section["kick_seconds"]),
+            kick_after=float(section["kick_after"]),
+            kick_limit=int(section["kick_limit"]),
             weights=(float(section["weight_gaps"]), float(section["weight_locked"]), float(section["weight_entropy"]), float(section["weight_still"])),
         )
 
@@ -68,6 +76,7 @@ class Report:
     cps: float = 0.0
     peak_cps: int = 0
     fast_seconds: int = 0
+    certain: bool = False
     kinds: int = 0
     median_gap_ticks: int | None = None
     gap_cv: float | None = None
@@ -141,9 +150,13 @@ def judge(player: str, clicks: list[float], moves: list[float], now: float, cfg:
     report.median_gap_ticks, report.gap_cv, report.locked_share, report.entropy_bits = median, round(cv, 3), round(locked, 3), round(bits, 2)
     report.parts = {key: round(value, 3) for key, value in parts.items()}
     sustained = report.fast_seconds >= cfg.peak_seconds
+    certain_seconds = sum(1 for count in per_second.values() if count >= cfg.kick_cps)
+    report.certain = sustained and certain_seconds >= cfg.kick_seconds
     if sustained:
         score = max(score, cfg.flag)
         report.reasons.append(f"{report.fast_seconds} seconds with {cfg.peak_cps:.0f} or more clicks, the most was {report.peak_cps} in one second")
+    if report.certain:
+        report.reasons.append(f"certain: {certain_seconds} seconds with {cfg.kick_cps:.0f} or more clicks, no hand does that")
     elif report.peak_cps >= cfg.peak_cps:
         report.reasons.append(f"{report.fast_seconds} fast second(s), a hand can manage that for a short time. It takes {cfg.peak_seconds}")
     if cv < 0.1:

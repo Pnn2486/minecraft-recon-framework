@@ -433,6 +433,23 @@ A score of `0.65` or more is `suspicious` (`--watch`) and `0.85` or more is a `l
 
 In those cases the player stays `suspicious` and the reason says why. Only 30 seconds of 20 or more clicks a second gets past these safeguards, because no hand does that.
 
+**Kicking (optional, off by default).** `recon-afk` only reports unless you ask for more. With `--follow --kick dry-run` it also writes what it *would* do to `afk-kicks.jsonl` (`--kick-log` picks another file) and shows it under the table, and changes nothing on the server. When that looks right, `--kick live` sends `kick <name> Kicked: automated clicking` through RCON. This only works on a server whose RCON password you have, which is read from the `MC_RCON_PASSWORD` environment variable and is never a command line option.
+
+```bash
+MC_RCON_PASSWORD=yourpassword recon-afk events.jsonl --follow --kick live --rcon-host 127.0.0.1 --ignore Admin
+```
+
+A kick needs evidence that nobody can fake as "I am a fast clicker": 70 or more clicks in a second (`kick_cps`) for 30 seconds (`kick_seconds`), and the player has to stay a likely macro for another minute (`kick_after`). A steady rhythm, a high score or 30 to 40 clicks a second is never enough. On top of that:
+
+* names in `--ignore` are never looked at, so they can never be kicked
+* names with anything other than letters, digits and `_` (up to 16) are skipped, so a name can never smuggle in a second command
+* at most 3 kicks a minute (`kick_limit`), and the same player is not kicked twice within 10 minutes
+* nothing happens when the log has gone quiet, so old data never kicks anyone
+* every kick, dry run, skip and failure goes into the log with the score and the reasons
+* it is a kick, not a ban, so a wrong one costs the player a reconnect
+
+As with the speed check, a plugin that writes two lines per click doubles the numbers, so double `kick_cps` as well.
+
 The score is evidence, not proof. Farms, fishing rods and some real players also click evenly for a while, so read the reasons and look at the player before you punish anyone.
 
 ## 6. The settings file
@@ -513,6 +530,10 @@ Every setting, its default and what it accepts. The file has the same list with 
 | `[afk]` | `still_ref` | `30` | 1 to 10000 | Look and move events per minute at which a player looks like they play. |
 | `[afk]` | `peak_cps` | `20` | 1 to 10000 | A second with this many clicks or more counts as too fast for a hand. |
 | `[afk]` | `peak_seconds` | `30` | 1 to 86400 | How many such seconds it takes before it counts. A short burst is not enough. |
+| `[afk]` | `kick_cps` | `70` | 1 to 100000 | Only with `--kick`: clicks in one second that no hand makes. |
+| `[afk]` | `kick_seconds` | `30` | 1 to 86400 | How many seconds with `kick_cps` or more clicks it takes before a kick. |
+| `[afk]` | `kick_after` | `60` | 0 to 86400 | Seconds a player has to stay a likely macro before the kick. |
+| `[afk]` | `kick_limit` | `3` | 1 to 1000 | Most kicks in one minute. |
 | `[afk]` | `varied_kinds` | `4` | 0 to 50 | A player who does this many different kinds of things is never called a likely macro. `0` turns it off. |
 | `[afk]` | `weight_gaps`, `weight_locked`, `weight_entropy`, `weight_still` | `0.3`, `0.3`, `0.2`, `0.2` | 0 to 1 each | How much each signal counts in the score. Only their sizes compared to each other matter. |
 
@@ -584,6 +605,7 @@ Please read this before relying on the tool.
     - `gui.py` - local web interface server (`recon-gui`)
     - `afk.py` - the AFK score and the tracker that keeps the recent events of every player
     - `afk_actions.py` - the list of action kinds, what each is, and the group it belongs to
+    - `afk_kick.py` - the optional kick (`--kick`), with its safeguards
     - `afk_monitor.py` - `recon-afk`: reads the log and shows the live table
     - `settings.py` - reads `settings.ini` (the table of every setting, its default and its limits)
     - **web** - the page the web interface shows (`index.html`, `style.css`, `app.js`, `favicon.svg`, and the Inter font files with their license)

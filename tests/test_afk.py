@@ -12,7 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from recon import afk, afk_actions, afk_monitor, settings
+from recon.exceptions import ReconError
+from recon import afk, afk_actions, afk_kick, afk_monitor, settings
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -195,6 +196,98 @@ class TestActions(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             self.assertEqual(afk_monitor.main(["--actions"]), 0)
         self.assertIn("bell", out.getvalue())
+
+
+def _burst(per_second: int, seconds: int, start: float = 1000.0) -> list[float]:
+    return [start + i / per_second for i in range(per_second * seconds)]
+
+
+class TestKick(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.log = Path(tmp.name) / "kicks.jsonl"
+
+    def _report(self, name: str = "Steve", certain: bool = True) -> afk.Report:
+        return afk.Report(player=name, verdict=afk.MACRO, score=1.0, certain=certain, peak_cps=80, reasons=["test"])
+
+    def _kicker(self, **kw) -> afk_kick.Kicker:
+        return afk_kick.Kicker(afk.Limits(kick_after=60, **kw), self.log, live=True, password="pw")
+
+    def test_only_a_speed_no_hand_makes_is_certain(self) -> None:
+        for per_second, seconds, expected in ((80, 70, True), (40, 70, False), (80, 20, False), (70, 70, True), (69, 70, False)):
+            times = _burst(per_second, seconds)
+            report = afk.judge("P", times, [], times[-1] + 0.5, afk.Limits(window=1e6), False)
+            with self.subTest(per_second=per_second, seconds=seconds):
+                self.assertEqual(report.certain, expected)
+
+    def test_the_limits_are_settings(self) -> None:
+        times = _burst(40, 70)
+        limits = afk.Limits(window=1e6, kick_cps=40, kick_seconds=50)
+        self.assertTrue(afk.judge("P", times, [], times[-1] + 0.5, limits, False).certain)
+
+    def test_a_dry_run_only_writes_the_log(self) -> None:
+        kicker = afk_kick.Kicker(afk.Limits(kick_after=60), self.log, live=False)
+        with mock.patch.object(afk_kick, "rcon_command") as rcon:
+            done = kicker.consider([self._report()], {"Steve": 0.0}, 100.0)
+        rcon.assert_not_called()
+        self.assertEqual(done[0]["action"], "dry run: would kick")
+        self.assertEqual(json.loads(self.log.read_text())["player"], "Steve")
+
+    def test_a_live_kick_sends_one_command_and_waits_before_the_next(self) -> None:
+        kicker = self._kicker()
+        with mock.patch.object(afk_kick, "rcon_command", return_value="Kicked Steve") as rcon:
+            kicker.consider([self._report()], {"Steve": 0.0}, 100.0)
+            kicker.consider([self._report()], {"Steve": 0.0}, 130.0)
+        rcon.assert_called_once_with("127.0.0.1", 25575, "pw", "kick Steve Kicked: automated clicking", 5.0)
+
+    def test_nothing_happens_before_the_waiting_time_or_without_certainty(self) -> None:
+        kicker = self._kicker()
+        with mock.patch.object(afk_kick, "rcon_command") as rcon:
+            self.assertEqual(kicker.consider([self._report()], {"Steve": 50.0}, 100.0), [])
+            self.assertEqual(kicker.consider([self._report(certain=False)], {"Steve": 0.0}, 100.0), [])
+            self.assertEqual(kicker.consider([self._report()], {}, 100.0), [])
+        rcon.assert_not_called()
+        self.assertFalse(self.log.exists())
+
+    def test_names_that_are_not_plain_are_never_put_in_a_command(self) -> None:
+        kicker = self._kicker()
+        with mock.patch.object(afk_kick, "rcon_command") as rcon:
+            for name in ("Steve; stop", "a b", "x" * 17, "..", "Steve\\n"):
+                done = kicker.consider([self._report(name)], {name: 0.0}, 100.0)
+                self.assertTrue(done[0]["action"].startswith("skipped"), name)
+        rcon.assert_not_called()
+
+    def test_the_kick_limit_per_minute_holds(self) -> None:
+        kicker = self._kicker(kick_limit=3)
+        names = [f"Bot{i}" for i in range(5)]
+        with mock.patch.object(afk_kick, "rcon_command", return_value="ok") as rcon:
+            done = kicker.consider([self._report(n) for n in names], {n: 0.0 for n in names}, 100.0)
+        self.assertEqual(rcon.call_count, 3)
+        self.assertEqual(sum(1 for item in done if item["action"].startswith("skipped")), 2)
+
+    def test_a_failing_server_is_logged_not_raised(self) -> None:
+        kicker = self._kicker()
+        with mock.patch.object(afk_kick, "rcon_command", side_effect=ReconError("no route")):
+            done = kicker.consider([self._report()], {"Steve": 0.0}, 100.0)
+        self.assertTrue(done[0]["action"].startswith("failed"))
+
+    def test_the_command_line_refuses_unsafe_use(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "e.jsonl"
+            log.write_text("")
+            cases = (["--kick", "dry-run"], ["--kick", "dry-run", "--follow", "--demo"], ["--kick", "dry-run", "--follow", "--json"], ["--kick", "live", "--follow"])
+            for extra in cases:
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), mock.patch.dict("os.environ", {"MC_RCON_PASSWORD": ""}):
+                    code = afk_monitor.main([str(log), *extra])
+                with self.subTest(extra=extra):
+                    self.assertEqual(code, 2)
+                    self.assertIn("--kick", err.getvalue())
+
+    def test_the_password_is_never_an_option(self) -> None:
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            afk_monitor.main(["--kick", "live", "--rcon-password", "x"])
 
 
 class TestTracker(unittest.TestCase):
