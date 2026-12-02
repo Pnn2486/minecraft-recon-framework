@@ -19,5 +19,9 @@ ENV PYTHONPATH=/app/source \
 RUN python3 -m unittest discover -s tests && \
     python3 scripts/packet_inspector.py --self-test
 
+# Run as an ordinary user, the tests above are the only step that needs more
+RUN adduser -D -u 10001 recon
+USER recon
+
 ENTRYPOINT ["python3", "-m", "recon.cli"]
 CMD ["--help"]

@@ -182,6 +182,8 @@ PowerShell sometimes refuses to run the activate script because of its security 
 
 Once a version has been released, the Releases page of the project offers a ready-made package, a `.whl` file and a `.tar.gz` file. Download the `.whl` file and install it with `python3 -m pip install` followed by the file name on a Mac or Linux, or `py -m pip install` followed by the file name on Windows.
 
+Every release also has a `SHA256SUMS.txt` file and a signed build record. To check a download, put the file next to the one you downloaded and run `sha256sum -c SHA256SUMS.txt --ignore-missing` (on macOS `shasum -a 256 -c SHA256SUMS.txt`). To prove that GitHub built the file from this repository, run `gh attestation verify FILE --repo Pnn2486/minecraft-recon-framework`.
+
 ### 1.7 Use Docker or Podman
 
 This only gives you the command line, because the web page listens inside the container where your browser cannot reach it.
@@ -191,7 +193,7 @@ docker build -f Containerfile -t minecraft-recon-framework:latest .
 docker run --rm minecraft-recon-framework:latest --host 10.0.0.5 --port 25565 --mode ping --quiet
 ```
 
-The build runs the tests first, so a broken copy will not finish building. If your server runs on the same machine as Docker, use that machine's network address instead of `127.0.0.1`, since inside the container `127.0.0.1` means the container itself. Replace `docker` with `podman` if that is what you use.
+The build runs the tests first, so a broken copy will not finish building. The container runs as an ordinary user, not as root. If your server runs on the same machine as Docker, use that machine's network address instead of `127.0.0.1`, since inside the container `127.0.0.1` means the container itself. Replace `docker` with `podman` if that is what you use.
 
 ### 1.8 Making sure it works
 
